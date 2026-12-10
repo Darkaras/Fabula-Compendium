@@ -1,0 +1,21 @@
+{
+ "name": "Compendio degli Eroi",
+ "short_name": "Compendio Eroi",
+ "description": "Compendio dei giocatori, compendio del Game Master e schede dei personaggi, compatibili con Fabula Ultima. Funziona anche offline.",
+ "lang": "it",
+ "start_url": "./index.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#1c1720",
+ "theme_color": "#5b3a66",
+ "icons": [
+  {"src": "icona-192.png", "sizes": "192x192", "type": "image/png"},
+  {"src": "icona-512.png", "sizes": "512x512", "type": "image/png"},
+  {"src": "icona-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+ ],
+ "shortcuts": [
+  {"name": "Compendio degli Eroi", "short_name": "Giocatori", "url": "./index.html", "icons": [{"src": "icona-192.png", "sizes": "192x192"}]},
+  {"name": "Compendio del Game Master", "short_name": "GM", "url": "./gm.html", "icons": [{"src": "icona-192.png", "sizes": "192x192"}]},
+  {"name": "Schede degli Eroi", "short_name": "Schede", "url": "./schede.html", "icons": [{"src": "icona-192.png", "sizes": "192x192"}]}
+ ]
+}
