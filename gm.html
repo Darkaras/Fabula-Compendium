@@ -94,6 +94,7 @@ textarea.ed{width:100%;min-height:150px;border:1px solid var(--linea);border-rad
 .card b{color:var(--acc)}
 .card small{display:block;color:var(--muted)}
 mark{background:#f4d77a;color:#1f2328;border-radius:2px}
+.evid{background:#f4d77a55;outline:2px solid var(--oro);outline-offset:3px;border-radius:4px;transition:background .6s}
 footer{border-top:1px solid var(--linea);margin-top:40px;padding-top:12px;color:var(--muted);font-size:13px;line-height:1.5}
 #stato{font:12px system-ui,sans-serif;color:var(--muted)}
 .ris a{display:block;padding:6px 0;border-bottom:1px solid var(--linea);text-decoration:none;color:var(--ink)}
@@ -334,6 +335,47 @@ function mostraNota(t,tieni){t=String(t||'').replace(/\ufffe\s*/g,'').replace(/[
   if(passi){const pezzi=p.split(/(?<=[.!?)])\s+(?=(?:Scegli|Pensa|Calcola|Aggiungi|Assegna|Determina|Decidi) )/);pezzi.forEach((x,i)=>{if(i>0)passi.push([]);passi[passi.length-1].push(x)})}
   else out.push('<p>'+fmtPar(esc(lista(p)))+'</p>')}
  chiudi();chiudiUl();return out.join('')}
+
+/* ---------- ricerca nei paragrafi delle note ---------- */
+// ogni nota viene impaginata come sulla pagina e divisa in blocchi (titoli, paragrafi, voci di elenco, righe di tabella);
+// i blocchi sono nello stesso ordine degli elementi h4/p/li/tr che la pagina disegna, così il risultato porta al paragrafo giusto
+const PARC=new Map();
+const deHtml=h=>String(h).replace(/<br>/g,' ').replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+function parNota(k){const t=NOTE[k];if(!t)return [];const c=PARC.get(k);if(c&&c.t===t)return c.p;
+ const vk=NOTA_K,vs=SEGN.slice();NOTA_K=k;let h='';try{h=mostraNota(t)}catch(e){}NOTA_K=vk;SEGN.length=0;vs.forEach(x=>SEGN.push(x));
+ const P=[];let tit='';
+ for(const x of h.matchAll(/<(h4|p|li|tr)\b[^>]*>([\s\S]*?)<\/\1>/g)){const testo=deHtml(x[1]==='h4'?x[2].replace(/<span class="ic">[^<]*<\/span>/g,''):x[2]);
+  const b=x[1]==='h4'?testo:((x[2].match(/^\s*(?:<span class="pn">\d+<\/span>)?\s*<b>([^<]{3,70})<\/b>/)||[])[1]||'');
+  if(x[1]==='h4')tit=testo;P.push({i:P.length,el:x[1],tit,lead:x[1]==='h4'?'':deHtml(b).replace(/[.:]\s*$/,''),testo,n:nrm(testo)})}
+ PARC.set(k,{t,p:P});return P}
+// voci = [{h,tipo,nome,k}] → risultati nei paragrafi: titoli dei paragrafi che contengono la parola (punteggio alto) e paragrafi che la contengono (max 3 per nota)
+function cercaParagrafi(voci,n){const out=[];const visti=new Set();
+ voci.forEach(v=>{if(!v.k||visti.has(v.k)||!NOTE[v.k])return;visti.add(v.k);if(!nrm(NOTE[v.k]).includes(n)&&!nrm(NOTE[v.k]).replace(/ /g,'').includes(n.replace(/ /g,'')))return;
+  let quanti=0;
+  parNota(v.k).forEach(p=>{if(!p.n.includes(n))return;const tt=p.el==='h4'?p.testo:p.lead;const ntt=nrm(tt);
+   const sTit=ntt&&ntt.includes(n)?(ntt===n?70:ntt.startsWith(n)?50:30):0;
+   if(!sTit&&quanti>=3)return;if(!sTit)quanti++;
+   out.push({h:v.h,k:v.k,i:p.i,nome:sTit?bello(tt):v.nome+(p.tit?' › '+bello(p.tit):''),tipo:(sTit?'titolo nella tua nota di «'+v.nome+'»':'paragrafo della tua nota')+(v.tipo?' · '+v.tipo:''),p:sTit||7,par:true,snip:sTit?'':p.n,orig:p.testo})})});
+ return out}
+const bello=s=>/[a-zà-ù]/.test(s)?s:s.charAt(0)+s.slice(1).toLowerCase();
+function snipN(t,n,o){const i=t.indexOf(n);if(i<0)return '';if(o&&o.length===t.length)t=o;const a=Math.max(0,i-60),f=i+n.length+90;return (a?'…':'')+esc(t.slice(a,i))+'<mark>'+esc(t.slice(i,i+n.length))+'</mark>'+esc(t.slice(i+n.length,f))+(f<t.length?'…':'')}
+function rigaRis(x,n){return `<a href="#${x.h}"${x.par?` data-evid="${esc(x.k)}|${x.i}"`:''}><b>${esc(x.nome)}</b> <small>${esc(x.tipo)}</small>${x.snip?`<br><small>${snipN(x.snip,n,x.orig)}</small>`:''}</a>`}
+// porta al paragrafo: apre la voce, evidenzia il blocco e la parola cercata
+let EVID=null;
+document.addEventListener('click',e=>{const a=e.target.closest('a[data-evid]');if(!a)return;const s=a.dataset.evid,j=s.lastIndexOf('|');
+ EVID={k:s.slice(0,j),i:+s.slice(j+1),q:nrm($('#cerca').value)};$('#cerca').value='';
+ if(location.hash===a.getAttribute('href')){e.preventDefault();leggiHash();ridisegna(true);evidenzia()}});
+window.addEventListener('hashchange',()=>{if(EVID)setTimeout(evidenzia,0)});
+function evidenzia(){const E=EVID;EVID=null;if(!E)return;
+ const box=[...document.querySelectorAll('.mio[data-k]')].find(x=>x.dataset.k===E.k)||$('#vista');
+ const L=[...box.querySelectorAll('.tn h4,.tn p,.tn li,.tn tr')];
+ let el=L[E.i];if(!el||!nrm(el.textContent).includes(E.q))el=L.find(x=>nrm(x.textContent).includes(E.q))||[...box.querySelectorAll('h4,p,li,tr')].find(x=>nrm(x.textContent).includes(E.q));
+ if(!el)return;for(let d=el.closest('details');d;d=d.parentElement&&d.parentElement.closest('details'))d.open=true;
+ // evidenzia la parola dentro il blocco
+ const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let nd,fatto=false;
+ while(!fatto&&(nd=w.nextNode())){const tx=nd.nodeValue,nt=nrm(tx);if(nt.length!==tx.length)continue;const p=nt.indexOf(E.q);if(p<0)continue;
+  const r=document.createRange();r.setStart(nd,p);r.setEnd(nd,p+E.q.length);const mk=document.createElement('mark');r.surroundContents(mk);fatto=true}
+ el.classList.add('evid');setTimeout(()=>el.classList.remove('evid'),2500);el.scrollIntoView({block:'center'})}
 
 
 let IDX=null;
@@ -873,15 +915,17 @@ function vNote(){return `<h2 class="tit">Note e backup</h2><p class="sottot">Il 
  <div class="box"><h3>Le tue note (${Object.keys(NOTE).length})</h3><p>Il backup ha lo stesso formato di quello del compendio dei giocatori: puoi importare l’uno nell’altro.</p><p><button class="btn pri" data-az="esporta">Salva le note in un file</button><button class="btn" data-az="importa">Importa le note da file</button><button class="btn" data-az="copia">Copia le note come testo</button></p><p id="stato"></p><p class="nota">Il backup contiene i testi del tuo manuale: tienilo per te.</p></div>`}
 
 /* ricerca */
-function vCerca(q){const n=nrm(q);if(n.length<2)return '<p>Scrivi almeno due lettere.</p>';const I=[];const add=(h,t,nome,tx,k)=>I.push({h,t,nome,s:nrm(nome+' '+tx+' '+(k?NOTE[k]||'':''))});
+function vCerca(q){const n=nrm(q);if(n.length<2)return '<p>Scrivi almeno due lettere.</p>';const I=[];const add=(h,t,nome,tx,k)=>I.push({h,tipo:t,nome,k,nn:nrm(nome),s:nrm(nome+' '+tx)});
  SEZ.forEach(s=>{const tb=s.fonte&&s.fonte!=='base'?'a'+s.fonte:'r';add(tb+'/'+s.id,s.fonte?nomeFonte(s.fonte):'Regole GM',s.nome,s.ri,PRE+'nota-g-'+s.id);s.sotto.forEach(x=>add(tb+'/'+s.id+'/'+x.id,(s.fonte&&s.fonte!=='base'?(FONTI.find(f=>f.id===s.fonte)||{}).breve+' · ':'Regole GM · ')+s.nome,x.nome,'',PRE+'nota-g-'+s.id+'-'+x.id))});
  D.bestiario.forEach(m=>add('m/'+slug(m.specie)+'/'+m.id,'Creature · liv. '+m.liv+' · '+m.specie,m.nome,m.ri,PRE+'nota-m-'+m.id));
  (D.nemici_atl||[]).forEach(m=>add('m/atl-'+m.fonte+'/'+m.id,'Creature · '+nomeFonte(m.fonte)+' · liv. '+m.liv+' · '+m.specie,m.nome,(m.ruolo?m.ruolo+' · ':'')+rangoTesto(m)+' · '+m.boss,m.nota?PRE+'nota-'+m.nota:''));
  D.abil.forEach(a=>add('n/abilita','Abilità da PNG',a.nome,a.ri));D.inc.forEach(s=>add('n/inc','Incantesimo da PNG',s.nome,s.testo.replace(/<[^>]+>/g,' ')));
  D.armi_rare.forEach(a=>add('o/armi','Arma rara',a.nome,a.qual));D.armature_rare.concat(D.scudi_rari).forEach(a=>add('o/prot','Protezione rara',a.nome,a.qual));D.accessori.forEach(a=>add('o/acc','Accessorio',a.nome,a.qual));
  D.breve.forEach(b=>add('r','In breve',b.nome,b.html.replace(/<[^>]+>/g,' ')));
- const L=I.filter(x=>x.s.includes(n)).sort((a,b)=>(nrm(b.nome).includes(n)-nrm(a.nome).includes(n)));
- return `<h2 class="tit">Risultati per «${esc(q)}»</h2><div class="ris">${L.slice(0,150).map(x=>`<a href="#${x.h}"><b>${esc(x.nome)}</b> <small>${esc(x.t)}</small></a>`).join('')||'<p>Nessun risultato.</p>'}</div>`}
+ const L=I.map(x=>{let p=0;if(x.nn===n)p=100;else if(x.nn.startsWith(n))p=60;else if(x.nn.includes(n))p=40;else if(x.s.includes(n))p=10;return{...x,p,snip:p===10?x.s:''}}).filter(x=>x.p>0)
+  .concat(cercaParagrafi(I,n)).sort((a,b)=>b.p-a.p||a.nome.localeCompare(b.nome));
+ const np=L.filter(x=>x.par).length;
+ return `<h2 class="tit">Risultati per «${esc(q)}»</h2><p class="sottot">${L.length} risultati${np?`, di cui ${np} nei paragrafi delle tue note`:''}</p><div class="ris">${L.slice(0,200).map(x=>rigaRis(x,n)).join('')||'<p>Nessun risultato.</p>'}</div>`}
 let tC;$('#cerca').addEventListener('input',e=>{clearTimeout(tC);tC=setTimeout(()=>{if(e.target.value.trim()){R={tab:'q',a:'',b:''};ridisegna()}else{leggiHash();ridisegna()}},180)});
 
 function vista(){if(R.tab==='q')return vCerca($('#cerca').value);if(/^a(hf|nf|tf|bs)$/.test(R.tab))return vAtlante(R.tab.slice(1));return({r:vRegole,n:vPNG,m:vBest,o:vOgg,s:vScontro,v:vCampagna,x:vNote}[R.tab]||vRegole)()}
